@@ -16,6 +16,7 @@
 - Asterisk already installed and running (`systemctl status asterisk`)
 - Python 3.8 or later
 - Root access (required to write `/etc/asterisk/rpt.conf` and restart Asterisk)
+- `sudo` — **optional but recommended.** Not needed to install or run HenWen; without it the Manager's restart/update/port/secret-key buttons won't work and you'd use a root shell for those instead. See [Does HenWen need sudo?](#does-henwen-need-sudo)
 - `ffmpeg` — required for Announcements/Node ID audio uploads, live audio streaming/recording, and the Stream Relay feature (`sudo apt install ffmpeg`)
 - `piper-tts` — required only for the text-to-speech Announcements feature; installed automatically into the venv by `install.sh`/`requirements.txt`, unlike `ffmpeg` there's no separate apt step. On an existing install being upgraded in place, re-run `venv/bin/pip install -r requirements.txt` to pick it up (a HenWen restart alone won't).
 
@@ -25,25 +26,73 @@
 
 ## Step 1 — Install
 
-Note: If you have a minimalistic debian install you'll need to update, upgrade, and then install sudo first, as root:
+`install.sh` must run as **root**. If your account has `sudo`:
 
-```bash
-su -
-apt update
-apt upgrade
-apt install sudo
-```
-Then install HenWen:
 ```bash
 git clone https://github.com/GooseThings/HenWen.git
 cd HenWen
 sudo bash install.sh
 ```
 
+On a minimal Debian install with no `sudo`, run it as root directly — you do
+**not** need to install `sudo` to install HenWen:
+
+```bash
+su -
+git clone https://github.com/GooseThings/HenWen.git
+cd HenWen
+bash install.sh
+```
+
+### Does HenWen need sudo?
+
+Not to install, and not to run. The kiosk board, node status, connect/disconnect,
+live audio, recording, announcements, Smart Connector and the rest all work
+without it.
+
+What `sudo` buys you is a specific set of **Manager UI buttons that need root**.
+The HenWen service deliberately runs unprivileged, as the `asterisk` user, so
+anything requiring root goes through a narrowly-scoped passwordless rule that
+`install.sh` writes to `/etc/sudoers.d/henwen-systemctl`. That rule grants the
+`asterisk` account exactly these commands and nothing else:
+
+| Command | What it powers |
+|---|---|
+| `systemctl restart asterisk` | Restart Asterisk button |
+| `systemctl restart HenWen` | Restart HenWen button |
+| `systemctl daemon-reload` | Applying unit-file changes |
+| `rotate_secret_key.sh` | Rotating `SECRET_KEY` from Manager → Settings |
+| `update_service_ports.sh` | Changing the web/AMI port from the Manager |
+| `systemd-run` | The **Launch Updater** self-update button |
+| `audiosocket-tap/apply.sh` | Enabling the low-latency audio tap |
+
+**If `sudo` isn't installed, the install still succeeds.** `install.sh` validates
+that rule with `visudo`, which ships as part of the `sudo` package — so on a box
+without it, the installer skips the rule, says so plainly, and carries on to finish
+normally. HenWen installs, starts and runs; only the buttons
+in the table above stop working. You can always do those things over SSH as root
+instead:
+
+```bash
+systemctl restart asterisk
+systemctl restart HenWen
+```
+
+So installing `sudo` is a **recommendation**, not a requirement — if you'd rather
+not have it on the box, that's a perfectly reasonable choice, and the only cost is
+using a root shell for those actions rather than the Manager buttons. If you do
+want it on a minimal Debian install:
+
+```bash
+su -
+apt update
+apt install sudo
+```
+
 The installer:
 - Installs Python dependencies into a virtual environment
 - Checks that Asterisk's `app_mixmonitor.so` module is loaded (needed for the Listen feature)
-- Creates and enables the `HenWen` systemd service (runs on port 5000), plus the sudoers rule and journald log cap the Manager UI's restart/update buttons need
+- Creates and enables the `HenWen` systemd service (runs on port 5000), plus the journald log cap and the sudoers rule the Manager UI's restart/update buttons need (that rule is skipped, with an explanation, and the install still completes, if `sudo` isn't present — see above)
 - Starts the service, then runs AMI setup (see Step 3) and offers to set up HTTPS for the Browser TX button (see [Browser TX](Features#browser-tx-transmit)) interactively
 
 Verify it is running:
